@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pixel Editor</title>
+<script src="core/layer.js"></script>
+<script src="core/history.js"></script>
+<script src="core/canvas.js"></script>
+<script src="tools/tools.js"></script>
+<script src="ui/palette.js"></script>
+<script src="ui/layers.js"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
+:root {
+  --bg: #0e0e0e; --panel: #171717; --panel2: #1e1e1e;
+  --border: #2a2a2a; --accent: #e8ff47; --text: #f0f0f0;
+  --muted: #666; --radius: 5px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg); color: var(--text);
+  font-family: 'Space Mono', monospace;
+  height: 100vh; display: grid;
+  grid-template-rows: 44px 1fr; overflow: hidden;
+}
+
+/* ── ツールバー ── */
+.toolbar {
+  background: var(--panel); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 6px; padding: 0 10px;
+}
+.tb-title { font-size: 13px; font-weight: 700; }
+.tb-title span { color: var(--accent); }
+.tb-sep { width: 1px; height: 22px; background: var(--border); margin: 0 3px; }
+.tb-btn {
+  padding: 4px 10px; background: transparent;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  color: var(--text); font-family: 'Space Mono', monospace;
+  font-size: 11px; cursor: pointer; transition: all 0.12s;
+}
+.tb-btn:hover { border-color: var(--accent); color: var(--accent); }
+.tb-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.tb-spacer { flex: 1; }
+.tb-num {
+  display: flex; align-items: center; gap: 4px;
+  font-size: 11px; color: var(--muted);
+}
+.tb-num input {
+  width: 48px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text);
+  font-family: 'Space Mono', monospace; font-size: 11px;
+  padding: 3px 5px; outline: none;
+}
+.tb-num input:focus { border-color: var(--accent); }
+
+/* ── メイン ── */
+.main {
+  display: grid;
+  grid-template-columns: 52px 1fr 230px;
+  overflow: hidden;
+}
+
+/* ── ツールパネル（左） ── */
+.tool-panel {
+  background: var(--panel); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 8px 4px; gap: 3px; overflow-y: auto;
+}
+.tool-btn {
+  width: 40px; height: 40px;
+  background: transparent; border: 1px solid transparent;
+  border-radius: var(--radius); color: var(--muted);
+  font-size: 16px; cursor: pointer; transition: all 0.12s;
+  display: flex; align-items: center; justify-content: center;
+  position: relative;
+}
+.tool-btn:hover { border-color: var(--border); color: var(--text); }
+.tool-btn.active { background: var(--accent); color: #0e0e0e; border-color: var(--accent); }
+.tool-btn .key-hint {
+  position: absolute; bottom: 2px; right: 3px;
+  font-size: 8px; opacity: 0.6;
+}
+.tool-sep { width: 30px; height: 1px; background: var(--border); margin: 3px 0; }
+
+/* ── キャンバスエリア ── */
+.canvas-area {
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg); overflow: auto; position: relative;
+}
+#mainCanvas {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  cursor: crosshair;
+}
+.canvas-hint {
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+  font-size: 10px; color: var(--muted); letter-spacing: 1px;
+  pointer-events: none;
+}
+
+/* ── 右パネル ── */
+.right-panel {
+  background: var(--panel); border-left: 1px solid var(--border);
+  display: flex; flex-direction: column; overflow: hidden;
+}
+.panel-section {
+  font-size: 10px; letter-spacing: 2px; color: var(--muted);
+  text-transform: uppercase; padding: 8px 10px 4px;
+  border-bottom: 1px solid var(--border);
+}
+
+/* カラー */
+.color-swatches {
+  display: flex; align-items: center; gap: 8px; padding: 10px;
+}
+.swatch-wrap { position: relative; width: 44px; height: 44px; }
+.swatch {
+  width: 36px; height: 36px; border-radius: var(--radius);
+  border: 2px solid var(--border); cursor: pointer;
+  position: absolute;
+}
+#swatchB { bottom: 0; right: 0; }
+#swatchA { top: 0; left: 0; z-index: 1; }
+.swap-btn {
+  background: transparent; border: 1px solid var(--border);
+  border-radius: 50%; width: 22px; height: 22px;
+  color: var(--muted); font-size: 12px; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.swap-btn:hover { border-color: var(--accent); color: var(--accent); }
+.color-pickers { padding: 0 10px 8px; display: flex; flex-direction: column; gap: 5px; }
+.picker-row { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--muted); }
+.picker-row input[type="color"] {
+  width: 30px; height: 22px; border: 1px solid var(--border);
+  border-radius: 4px; padding: 1px; background: var(--bg); cursor: pointer;
+}
+.picker-row input[type="text"] {
+  width: 72px; background: var(--bg); border: 1px solid var(--border);
+  border-radius: var(--radius); color: var(--text);
+  font-family: 'Space Mono', monospace; font-size: 11px;
+  padding: 3px 5px; outline: none;
+}
+
+/* パレット */
+.palette-grid {
+  display: grid; grid-template-columns: repeat(8, 1fr);
+  gap: 2px; padding: 6px 10px;
+}
+.palette-cell {
+  aspect-ratio: 1; border-radius: 2px;
+  border: 1px solid rgba(255,255,255,0.08);
+  cursor: pointer; transition: transform 0.1s;
+}
+.palette-cell:hover { transform: scale(1.2); z-index: 1; position: relative; }
+
+/* 使用色履歴 */
+#colorHistory {
+  display: flex; flex-wrap: wrap; gap: 2px; padding: 4px 10px 8px;
+  min-height: 20px;
+}
+
+/* レイヤー */
+.layer-list { flex: 1; overflow-y: auto; padding: 4px; }
+.layer-row {
+  display: flex; align-items: center; gap: 4px;
+  padding: 5px 6px; border-radius: var(--radius);
+  cursor: pointer; border: 1px solid transparent;
+  transition: background 0.1s;
+}
+.layer-row:hover { background: var(--panel2); }
+.layer-row.active { background: var(--panel2); border-color: var(--accent); }
+.layer-vis, .layer-move, .layer-del {
+  background: transparent; border: none;
+  color: var(--muted); font-size: 11px;
+  cursor: pointer; padding: 2px; border-radius: 3px;
+}
+.layer-vis:hover, .layer-move:hover { color: var(--text); }
+.layer-del:hover { color: #ff6b6b; }
+.layer-move:disabled { opacity: 0.3; cursor: not-allowed; }
+.layer-thumb {
+  width: 24px; height: 24px; border: 1px solid var(--border);
+  border-radius: 2px; image-rendering: pixelated;
+  background: repeating-conic-gradient(#333 0% 25%, #222 0% 50%) 0 0 / 6px 6px;
+}
+.layer-name { flex: 1; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-add-btn {
+  margin: 6px; padding: 6px;
+  background: transparent; border: 1px dashed var(--border);
+  border-radius: var(--radius); color: var(--muted);
+  font-family: 'Space Mono', monospace; font-size: 11px;
+  cursor: pointer; width: calc(100% - 12px); transition: all 0.12s;
+}
+.layer-add-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+/* スクロールバー */
+::-webkit-scrollbar { width: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* トースト */
+#toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(16px);
+  background: var(--panel2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 8px 18px;
+  font-size: 11px; opacity: 0; transition: all 0.2s;
+  pointer-events: none; z-index: 9999;
+}
+#toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- ツールバー -->
+<div class="toolbar">
+  <span class="tb-title">Pixel <span>Editor</span></span>
+  <div class="tb-sep"></div>
+  <button class="tb-btn" id="btnUndo" onclick="hist.undo()" disabled>↩ Undo</button>
+  <button class="tb-btn" id="btnRedo" onclick="hist.redo()" disabled>↪ Redo</button>
+  <div class="tb-sep"></div>
+  <div class="tb-num">
+    <span>W</span><input type="number" id="cvW" value="32" min="1" max="1024">
+    <span>H</span><input type="number" id="cvH" value="32" min="1" max="1024">
+    <button class="tb-btn" onclick="applySize()">適用</button>
+  </div>
+  <div class="tb-sep"></div>
+  <div class="tb-num">
+    <span>表示</span>
+    <select id="zoomSel" onchange="applyZoom()" style="background:var(--bg);border:1px solid var(--border);border-radius:var(--radius);color:var(--text);font-family:'Space Mono',monospace;font-size:11px;padding:3px 5px;outline:none;">
+      <option value="2">2x</option>
+      <option value="4">4x</option>
+      <option value="8">8x</option>
+      <option value="16" selected>16x</option>
+      <option value="24">24x</option>
+      <option value="32">32x</option>
+    </select>
+  </div>
+  <div class="tb-sep"></div>
+  <label style="font-size:11px;color:var(--muted);display:flex;align-items:center;gap:4px;cursor:pointer;">
+    <input type="checkbox" id="gridToggle" checked onchange="pc.showGrid=this.checked;pc.render();">
+    グリッド
+  </label>
+  <div class="tb-spacer"></div>
+  <button class="tb-btn" onclick="exportPNG()">↓ PNG</button>
+  <button class="tb-btn" onclick="exportGIF()">↓ GIF</button>
+  <button class="tb-btn" onclick="exportFrames()">↓ フレーム</button>
+</div>
+
+<!-- メイン -->
+<div class="main">
+
+  <!-- 左：ツール -->
+  <div class="tool-panel">
+    <button class="tool-btn active" data-tool="pencil" onclick="tm.setTool('pencil')" title="鉛筆 [Q]">✏️<span class="key-hint">Q</span></button>
+    <button class="tool-btn" data-tool="bucket" onclick="tm.setTool('bucket')" title="バケツ [W]">🪣<span class="key-hint">W</span></button>
+    <button class="tool-btn" data-tool="eraser" onclick="tm.setTool('eraser')" title="消しゴム [E]">🧹<span class="key-hint">E</span></button>
+    <button class="tool-btn" data-tool="eyedropper" onclick="tm.setTool('eyedropper')" title="スポイト [R]">💉<span class="key-hint">R</span></button>
+    <div class="tool-sep"></div>
+    <button class="tool-btn" data-tool="select" onclick="tm.setTool('select')" title="矩形選択 [A]">⬚<span class="key-hint">A</span></button>
+    <button class="tool-btn" data-tool="line" onclick="tm.setTool('line')" title="直線 [S]">╱<span class="key-hint">S</span></button>
+    <button class="tool-btn" data-tool="rect" onclick="tm.setTool('rect')" title="四角形 [D]">□<span class="key-hint">D</span></button>
+    <button class="tool-btn" data-tool="ellipse" onclick="tm.setTool('ellipse')" title="円 [F]">○<span class="key-hint">F</span></button>
+    <div class="tool-sep"></div>
+    <button class="tool-btn" data-tool="dither" onclick="tm.setTool('dither')" title="ディザリング [G]">⠿<span class="key-hint">G</span></button>
+  </div>
+
+  <!-- 中央：キャンバス -->
+  <div class="canvas-area" id="canvasArea">
+    <div class="canvas-hint">ドロップで画像読み込み</div>
+    <canvas id="mainCanvas"></canvas>
+  </div>
+
+  <!-- 右：パレット＋レイヤー -->
+  <div class="right-panel">
+
+    <div class="panel-section">カラー</div>
+
+    <!-- スウォッチ -->
+    <div class="color-swatches">
+      <div class="swatch-wrap">
+        <div class="swatch" id="swatchB" onclick="document.getElementById('pickerB').click()"></div>
+        <div class="swatch" id="swatchA" onclick="document.getElementById('pickerA').click()"></div>
+      </div>
+      <button class="swap-btn" onclick="tm.swapColors()" title="入れ替え [X]">⇄</button>
+      <div style="font-size:10px;color:var(--muted);">左クリック：前景<br>右クリック：背景<br>[X] で入れ替え</div>
+    </div>
+
+    <div class="color-pickers">
+      <div class="picker-row">
+        <span>A</span>
+        <input type="color" id="pickerA" value="#ffffff">
+        <input type="text" id="hexA" value="#ffffff" maxlength="7" onchange="setHexA(this.value)">
+      </div>
+      <div class="picker-row">
+        <span>B</span>
+        <input type="color" id="pickerB" value="#000000">
+        <input type="text" id="hexB" value="#000000" maxlength="7" onchange="setHexB(this.value)">
+      </div>
+    </div>
+
+    <div class="panel-section">パレット</div>
+    <div class="palette-grid" id="paletteGrid"></div>
+
+    <div class="panel-section">使用色</div>
+    <div id="colorHistory"></div>
+
+    <div class="panel-section">レイヤー</div>
+    <div class="layer-list" id="layerList"></div>
+    <button class="layer-add-btn" onclick="addLayer()">＋ レイヤー追加</button>
+
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+// ── 初期化 ──
+const pc        = new PixelCanvas(document.getElementById('mainCanvas'));
+const tm        = new ToolManager(pc);
+const uiPalette = new UIPalette(tm);
+const uiLayers  = new UILayers(pc);
+
+pc.init(32, 32);
+uiPalette.init();
+uiLayers.render();
+
+// HistoryのgetState/setState
+const hist = new History(
+  () => pc.serialize(),
+  async state => { await pc.deserialize(state); uiLayers.render(); }
+);
+hist.push();
+
+// レイヤー変更時にUIを更新
+pc.onLayerChange = () => uiLayers.render();
+
+// カラーピッカーとhexテキストの同期
+document.getElementById('pickerA').addEventListener('input', e => {
+  tm.colorA = e.target.value;
+  document.getElementById('hexA').value = e.target.value;
+  uiPalette.renderColors();
+});
+document.getElementById('pickerB').addEventListener('input', e => {
+  tm.colorB = e.target.value;
+  document.getElementById('hexB').value = e.target.value;
+  uiPalette.renderColors();
+});
+
+function setHexA(v) { if(/^#[0-9a-fA-F]{6}$/.test(v)) { tm.colorA=v; uiPalette.renderColors(); } }
+function setHexB(v) { if(/^#[0-9a-fA-F]{6}$/.test(v)) { tm.colorB=v; uiPalette.renderColors(); } }
+
+// ツール変更時にHistoryをpush
+const origDown = tm._down.bind(tm);
+tm._down = function(e) {
+  origDown(e);
+};
+
+// キャンバスサイズ変更
+function applySize() {
+  const w = Math.max(1, Math.min(1024, +document.getElementById('cvW').value));
+  const h = Math.max(1, Math.min(1024, +document.getElementById('cvH').value));
+  pc.width = w; pc.height = h;
+  pc.layers.forEach(l => l.resize(w, h));
+  pc._resize();
+  pc.render();
+  hist.push();
+}
+
+// 表示倍率
+function applyZoom() {
+  const z = +document.getElementById('zoomSel').value;
+  pc.setZoom(z);
+}
+
+// レイヤー追加
+function addLayer() {
+  pc.addLayer();
+  uiLayers.render();
+  hist.push();
+}
+
+// ── 書き出し ──
+function exportPNG() {
+  const link = document.createElement('a');
+  link.download = 'pixel.png';
+  link.href = pc.exportPNG();
+  link.click();
+}
+
+// GIF書き出し（簡易：各フレーム=各レイヤーとして連番PNGをzip）
+function exportGIF() {
+  toast('GIF書き出しは現在未対応です。フレームDLをご利用ください。');
+}
+
+function exportFrames() {
+  pc.layers.forEach((layer, i) => {
+    if (!layer.visible) return;
+    const tmp = document.createElement('canvas');
+    tmp.width = pc.width; tmp.height = pc.height;
+    tmp.getContext('2d').drawImage(layer.canvas, 0, 0);
+    const link = document.createElement('a');
+    link.download = `frame_${String(i+1).padStart(2,'0')}_${layer.name}.png`;
+    link.href = tmp.toDataURL('image/png');
+    link.click();
+  });
+}
+
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2500);
+}
+
+// コピペのCtrl+C/V/Xはtools.jsで処理済み
+// 追加でCtrl+C/V/Xをdocumentレベルで処理
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey)) return;
+  if (e.key === 'c') { pc.copySelection(); toast('コピーしました'); }
+  if (e.key === 'v') { pc.pasteSelection(); pc.render(); hist.push(); }
+  if (e.key === 'x' && pc.selection) { pc.cutSelection(); hist.push(); }
+});
+</script>
+</body>
+</html>
